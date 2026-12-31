@@ -98,7 +98,8 @@ namespace MajdataPlay.Settings
             "Decoding",
             "Debug",
             "Online",
-            "IO"
+            "IO",
+            "NFC"
         };
 
         /// <summary>

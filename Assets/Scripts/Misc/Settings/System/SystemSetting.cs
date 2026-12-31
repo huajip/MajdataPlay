@@ -26,5 +26,9 @@ namespace MajdataPlay.Settings
 
         [HideInSettingUI]
         public IOOptions IO { get; init; } = new();
+
+        /// <summary>Configures the optional direct PN532 login reader.</summary>
+        [HideInSettingUI]
+        public MajdataPlay.Scenes.Login.Pn532NfcOptions NFC { get; init; } = new();
     }
 }

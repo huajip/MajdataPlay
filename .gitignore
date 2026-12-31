@@ -182,6 +182,14 @@ out.log
 /Runtime
 machine_description.json.bak
 
+# Independent PN532 fixtures; never track local build outputs.
+!/Tools/Tests/Pn532Login/Pn532Login.csproj
+!/Tools/Tests/Pn532MacTransport/Pn532MacTransport.csproj
+/Tools/Tests/Pn532Login/bin/
+/Tools/Tests/Pn532Login/obj/
+/Tools/Tests/Pn532MacTransport/bin/
+/Tools/Tests/Pn532MacTransport/obj/
+
 # tuanjie engine
 
 Il2CppBackup

@@ -87,6 +87,8 @@ namespace MajdataPlay.Scenes.Login
         private Color _succeedColor;
 
         private RawImage _qrCodeRawImage = null!;
+        private QrNfcPublisher? _nfcPublisher;
+        private long _nfcCheckGeneration = -1;
         private ApiEndpoint[] _apiEndpoints = Array.Empty<ApiEndpoint>();
         private ApiEndpoint[] _enabledEndpoints = Array.Empty<ApiEndpoint>();
 
@@ -97,6 +99,11 @@ namespace MajdataPlay.Scenes.Login
         private void Awake()
         {
             Majdata<LoginManager>.Instance = this;
+            _nfcPublisher = QrNfcPublisher.CreateConfigured();
+            if (_nfcPublisher != null && (MajEnv.SystemSettings?.NFC?.Diagnostics ?? true))
+            {
+                _nfcPublisher.Diagnostic = code => MajDebug.LogInfo("NFC", "[MajNfc] " + code);
+            }
             _apiEndpoints = MajEnv.ApiEndpoints;
             _qrCodeRawImage = _qrCodeComponent.GetComponent<RawImage>();
             using var rentedApiEndpoints = new PooledList<ApiEndpoint>();
@@ -128,7 +135,19 @@ namespace MajdataPlay.Scenes.Login
 
         private void OnDisable()
         {
+            DisposeNfc();
             UiInputRouter.Unregister(this);
+        }
+
+        private void Update()
+        {
+            _nfcPublisher?.Tick();
+        }
+
+        private void DisposeNfc()
+        {
+            _nfcPublisher?.DisposeAndFlush();
+            _nfcPublisher = null;
         }
 
         /// <inheritdoc/>
@@ -145,7 +164,13 @@ namespace MajdataPlay.Scenes.Login
                 Majdata<LoginManager>.Free();
             }
             _isExited = true;
+            DisposeNfc();
             InvalidateInputStage();
+        }
+
+        private void OnApplicationQuit()
+        {
+            DisposeNfc();
         }
 
         /// <summary>Checks that this manager is still a live, enabled object.</summary>
@@ -283,6 +308,7 @@ namespace MajdataPlay.Scenes.Login
                 }
                 var stage = InvalidateInputStage();
                 var session = _authSessionGeneration;
+                _nfcPublisher?.Clear();
                 var endpoint = _enabledEndpoints[i];
                 var context = MajEnv.Online.GetContext(endpoint);
                 var autoLogin = endpoint.AutoLogin && SceneSwitcher.LastScene == MajScenes.Title
@@ -351,12 +377,14 @@ namespace MajdataPlay.Scenes.Login
                                     _qrCodeLoading.SetActive(false);
                                     _qrCodeErrorIcon.SetActive(false);
                                     _qrCodeRawImage.color = Color.white;
+                                    _nfcPublisher?.Publish(location.OriginalString);
 
                                     authProcessFlag = AUTH_FLAG_WAIT_FOR_PERMIT;
                                 }
                                 else if (authSessionTask.IsCompleted)
                                 {
                                     authProcessFlag = AUTH_FLAG_ERROR;
+                                    _nfcPublisher?.Clear();
                                     _qrCodeErrorIcon.SetActive(true);
                                     _qrCodeLoading.SetActive(false);
                                     if (authSessionTask.IsFaulted)
@@ -386,6 +414,7 @@ namespace MajdataPlay.Scenes.Login
                                         var rsp = task.Result;
                                         if (rsp.Value is { IsPending: false, UserInfo: { } granted })
                                         {
+                                            _nfcPublisher?.Clear();
                                             SuspendInput();
                                             SetLoginButtonsVisible(false);
                                             _loading.SetActive(true);
@@ -415,12 +444,14 @@ namespace MajdataPlay.Scenes.Login
                                         }
                                         else if (rsp.Value is { IsPending: true })
                                         {
+                                            _nfcPublisher?.ConfirmPending(_nfcCheckGeneration);
                                             // Still waiting for user to authorize
                                             authCheckTask = null;
                                             MajDebug.LogDebug("No user has granted authorization");
                                         }
                                         else if (rsp.StatusCode is HttpStatusCode.NotFound)
                                         {
+                                            _nfcPublisher?.Clear();
                                             MajDebug.LogDebug("The authorization session has expired.");
                                             isRefreshQRCodeRequested = true;
                                             authCheckTask = null;
@@ -436,6 +467,7 @@ namespace MajdataPlay.Scenes.Login
                                 {
                                     if (authCheckCooldownSec < 0)
                                     {
+                                        _nfcCheckGeneration = _nfcPublisher?.BeginCheck() ?? -1;
                                         authCheckTask = context.Client.Machine.CheckAuthorizationAsync(authRequestId, cts.Token);
                                         authCheckCooldownSec = 2d;
                                         MajDebug.LogDebug("Checking the auth session");
@@ -456,6 +488,7 @@ namespace MajdataPlay.Scenes.Login
                             {
                                 var cancelStage = InvalidateInputStage();
                                 var cancelSession = _authSessionGeneration;
+                                _nfcPublisher?.Clear();
                                 cts.Cancel();
                                 if (!string.IsNullOrEmpty(authRequestId))
                                 {
@@ -479,6 +512,7 @@ namespace MajdataPlay.Scenes.Login
                             {
                                 var refreshStage = InvalidateInputStage();
                                 var refreshSession = _authSessionGeneration;
+                                _nfcPublisher?.Clear();
                                 cts.Cancel();
                                 cts.Dispose();
                                 cts = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -557,6 +591,7 @@ namespace MajdataPlay.Scenes.Login
                                 else
                                 {
                                     Hint("MAJTEXT_LOGIN_LOGIN_SUCCESS".i18n(), false);
+                                    _nfcPublisher?.Clear();
                                     _loading.SetActive(true);
                                     if (!string.IsNullOrEmpty(authRequestId))
                                     {
@@ -582,6 +617,7 @@ namespace MajdataPlay.Scenes.Login
                 }
                 finally
                 {
+                    _nfcPublisher?.Clear();
                     cts.Cancel();
                     cts.Dispose();
                 }
@@ -602,6 +638,7 @@ namespace MajdataPlay.Scenes.Login
                 return;
             }
             _isExited = true;
+            DisposeNfc();
             RefreshListBackgroundAsync();
         }
         /// <summary>Refreshes online collections, recommendations and online favorites before returning to the list scene.</summary>

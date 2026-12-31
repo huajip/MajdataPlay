@@ -349,7 +349,12 @@ namespace MajdataPlay
         private static void InitPath()
         {
 #if UNITY_STANDALONE || UNITY_EDITOR
-            RootDirectory = FileSystem.Directory.Open(Path.Combine(Application.dataPath, ".."));
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+            const bool isMacPlayer = true;
+#else
+            const bool isMacPlayer = false;
+#endif
+            RootDirectory = FileSystem.Directory.Open(DesktopStorageLayout.ResolveRootPath(Application.dataPath, isMacPlayer));
             PersistentDirectory = RootDirectory;
             AssetsDirectory = FileSystem.Directory.Open(Application.streamingAssetsPath);
             CacheDirectory = RootDirectory.CreateDirectory("Cache");
